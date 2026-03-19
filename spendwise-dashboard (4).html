@@ -1,0 +1,1284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SpendWise Analytics</title>
+
+  <!-- Tailwind CSS loaded from CDN - no installation needed -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!--
+    ┌─────────────────────────────────────────────────────────┐
+    │  PAPAPARSE CDN                                          │
+    │  PapaParse is a fast, free CSV parser for the browser.  │
+    │  Loading it here makes `Papa` available as a global     │
+    │  variable anywhere in our JavaScript below.             │
+    └─────────────────────────────────────────────────────────┘
+  -->
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+
+  <!--
+    ┌─────────────────────────────────────────────────────────┐
+    │  CHART.JS CDN                                           │
+    │  Chart.js turns a plain <canvas> element into a         │
+    │  beautiful interactive chart with a single JS call.     │
+    │  Loading it here makes `Chart` available globally.      │
+    └─────────────────────────────────────────────────────────┘
+  -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+  <!-- Google Fonts: Sora (display) + DM Sans (body) for a premium fintech feel -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind config: extend the default theme with our brand palette -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['Sora', 'sans-serif'],
+            body:    ['DM Sans', 'sans-serif'],
+          },
+          colors: {
+            // Primary Emerald accent
+            brand: {
+              50:  '#ecfdf5',
+              100: '#d1fae5',
+              400: '#34d399',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+            },
+            // Neutral surface palette
+            surface: {
+              50:  '#f8fafc',
+              100: '#f1f5f9',
+              200: '#e2e8f0',
+              300: '#cbd5e1',
+              600: '#475569',
+              700: '#334155',
+              800: '#1e293b',
+              900: '#0f172a',
+            },
+          },
+          boxShadow: {
+            card: '0 2px 16px 0 rgba(15,23,42,0.07)',
+            glow: '0 0 0 3px rgba(16,185,129,0.25)',
+          },
+          animation: {
+            'fade-up': 'fadeUp 0.55s cubic-bezier(.22,1,.36,1) both',
+          },
+          keyframes: {
+            fadeUp: {
+              '0%'  : { opacity: '0', transform: 'translateY(18px)' },
+              '100%': { opacity: '1', transform: 'translateY(0)'    },
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* ── Global resets & base ─────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      font-family: 'DM Sans', sans-serif;
+      background-color: #f1f5f9;   /* surface-100 */
+      color: #1e293b;              /* surface-800 */
+      min-height: 100vh;
+    }
+
+    /* ── Staggered card animations ────────────────────────── */
+    .card-1 { animation: fadeUp 0.55s 0.10s cubic-bezier(.22,1,.36,1) both; }
+    .card-2 { animation: fadeUp 0.55s 0.22s cubic-bezier(.22,1,.36,1) both; }
+    .card-3 { animation: fadeUp 0.55s 0.34s cubic-bezier(.22,1,.36,1) both; }
+
+    /* ── Drag-over highlight state ────────────────────────── */
+    #drop-zone.drag-over {
+      border-color: #10b981;
+      background-color: #ecfdf5;
+      box-shadow: 0 0 0 4px rgba(16,185,129,0.18);
+    }
+    #drop-zone.drag-over .upload-icon { color: #10b981; }
+
+    /* ── Subtle grid texture on hero ──────────────────────── */
+    .grid-bg {
+      background-image:
+        linear-gradient(rgba(203,213,225,0.45) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(203,213,225,0.45) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+
+    /* ── Chart placeholder pulse bars ────────────────────── */
+    @keyframes barPulse {
+      0%, 100% { opacity: .35; }
+      50%       { opacity: .70; }
+    }
+    .bar-pulse { animation: barPulse 1.8s ease-in-out infinite; }
+    .bar-pulse:nth-child(2) { animation-delay: .18s; }
+    .bar-pulse:nth-child(3) { animation-delay: .36s; }
+    .bar-pulse:nth-child(4) { animation-delay: .54s; }
+    .bar-pulse:nth-child(5) { animation-delay: .72s; }
+    .bar-pulse:nth-child(6) { animation-delay: .90s; }
+    .bar-pulse:nth-child(7) { animation-delay:1.08s; }
+
+    /* ── Empty-state ghost chart ──────────────────────────── */
+    @keyframes ghostPulse {
+      0%, 100% { opacity: .15; transform: scale(1);    }
+      50%       { opacity: .30; transform: scale(1.03); }
+    }
+    .ghost-ring { animation: ghostPulse 2.6s ease-in-out infinite; }
+    .ghost-ring:nth-child(2) { animation-delay: .6s; }
+    .ghost-ring:nth-child(3) { animation-delay: 1.2s; }
+
+    /* ── Net Savings card smooth colour transition ────────── */
+    #savings-card { transition: background-color 0.45s ease, border-color 0.45s ease; }
+    #net-savings  { transition: color 0.45s ease; }
+
+    /* ── Transaction data table ───────────────────────────── */
+    #tx-table tbody tr:nth-child(even) { background-color: #f8fafc; }
+    #tx-table tbody tr:hover           { background-color: #ecfdf5; cursor: default; }
+    #tx-table thead th {
+      position: sticky; top: 0;
+      background: #f1f5f9;
+      z-index: 1;
+    }
+    .tx-debit  { color: #dc2626; font-weight: 600; }
+    .tx-credit { color: #059669; font-weight: 600; }
+  </style>
+</head>
+
+<body class="antialiased">
+
+  <!-- ═══════════════════════════════════════════════════════
+       SECTION 1 — HEADER
+       Shows the logo mark + brand name + a nav action button.
+       Sticky so it stays visible while the user scrolls.
+  ════════════════════════════════════════════════════════════ -->
+  <header class="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-surface-200 shadow-sm">
+    <div class="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
+
+      <!-- Logo + Brand Name -->
+      <div class="flex items-center gap-3">
+
+        <!-- Logo placeholder: a styled square with an SVG icon -->
+        <div class="w-9 h-9 rounded-xl bg-brand-600 flex items-center justify-center shadow-sm flex-shrink-0">
+          <!-- Simple chart-bar SVG icon as the logo mark -->
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-white" viewBox="0 0 24 24"
+               fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 3v18h18"/>
+            <path d="M7 16l4-4 4 4 4-6"/>
+          </svg>
+        </div>
+
+        <!-- Brand name using display font -->
+        <span class="font-display font-700 text-xl tracking-tight text-surface-900">
+          SpendWise <span class="text-brand-600">Analytics</span>
+        </span>
+      </div>
+
+      <!-- Right-side nav actions -->
+      <div class="flex items-center gap-3">
+        <!-- Status pill -->
+        <span id="status-pill" class="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-brand-700
+                     bg-brand-50 border border-brand-100 px-3 py-1 rounded-full">
+          <span class="w-1.5 h-1.5 rounded-full bg-brand-500 inline-block"></span>
+          No data loaded
+        </span>
+        <!-- CTA button -->
+        <button class="text-sm font-semibold bg-brand-600 hover:bg-brand-700 active:scale-95
+                       text-white px-4 py-2 rounded-lg transition-all duration-150 shadow-sm">
+          Import CSV
+        </button>
+      </div>
+
+    </div>
+  </header>
+  <!-- END HEADER ─────────────────────────────────────────── -->
+
+
+  <!-- ═══════════════════════════════════════════════════════
+       MAIN CONTENT WRAPPER
+       max-w-6xl centres everything on wide screens.
+  ════════════════════════════════════════════════════════════ -->
+  <main class="max-w-6xl mx-auto px-6 py-10 space-y-10">
+
+
+    <!-- ═══════════════════════════════════════════════════
+         SECTION 2 — HERO / UPLOAD ZONE
+         A drag-and-drop area where the user will drop their
+         bank-statement CSV. Also accepts click-to-browse.
+    ════════════════════════════════════════════════════════ -->
+    <section aria-label="Upload your bank statement">
+
+      <!-- Section label -->
+      <p class="text-xs font-semibold uppercase tracking-widest text-surface-600 mb-4">
+        Get Started
+      </p>
+
+      <!-- Grid background card -->
+      <div class="relative rounded-2xl overflow-hidden border border-surface-200 bg-white shadow-card grid-bg
+                  animate-fade-up">
+
+        <!-- Soft gradient overlay to soften the grid -->
+        <div class="absolute inset-0 bg-gradient-to-br from-white/90 via-white/70 to-brand-50/60 pointer-events-none"></div>
+
+        <!-- Drop zone itself (interactive element) -->
+        <div
+          id="drop-zone"
+          role="button"
+          tabindex="0"
+          aria-label="Drop CSV file here or click to browse"
+          class="relative z-10 flex flex-col items-center justify-center gap-5
+                 border-2 border-dashed border-surface-300 rounded-xl
+                 m-6 py-16 px-8 text-center cursor-pointer
+                 transition-all duration-200 hover:border-brand-400 hover:bg-brand-50/50"
+        >
+
+          <!-- Upload icon -->
+          <div class="upload-icon w-16 h-16 rounded-2xl bg-surface-100 border border-surface-200
+                      flex items-center justify-center text-surface-600 transition-colors duration-200 shadow-sm">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" viewBox="0 0 24 24"
+                 fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+
+          <!-- Headline & sub-copy -->
+          <div>
+            <h2 class="font-display font-700 text-2xl text-surface-900 mb-1">
+              Upload your Bank Statement
+            </h2>
+            <p class="text-surface-600 text-sm max-w-sm mx-auto leading-relaxed">
+              Drag &amp; drop your <strong class="text-surface-800">.CSV file</strong> here, or
+              <span class="text-brand-600 underline underline-offset-2 font-medium">click to browse</span>.
+              Your data never leaves your browser.
+            </p>
+          </div>
+
+          <!-- Accepted formats badge -->
+          <div class="flex flex-wrap justify-center gap-2">
+            <span class="text-xs font-medium bg-surface-100 border border-surface-200 text-surface-600
+                         px-3 py-1 rounded-full">CSV</span>
+            <span class="text-xs font-medium bg-surface-100 border border-surface-200 text-surface-600
+                         px-3 py-1 rounded-full">Max 10 MB</span>
+            <span class="text-xs font-medium bg-brand-50 border border-brand-100 text-brand-700
+                         px-3 py-1 rounded-full">🔒 100% Private</span>
+          </div>
+
+          <!-- Hidden real file input (triggered by JS below) -->
+          <input id="file-input" type="file" accept=".csv" class="hidden" aria-hidden="true" />
+
+        </div><!-- END drop-zone -->
+      </div>
+
+    </section>
+    <!-- END HERO / UPLOAD ──────────────────────────────── -->
+
+
+    <!-- ═══════════════════════════════════════════════════
+         SECTION 3 — SUMMARY CARDS
+         Three KPI cards: Total Spent, Total Income, Net Savings.
+         Each has an icon, a label, a "—" placeholder value,
+         and a subtle trend badge. You will populate the
+         values later with JavaScript once CSV data is parsed.
+    ════════════════════════════════════════════════════════ -->
+    <section aria-label="Financial summary">
+
+      <!-- Section label -->
+      <p class="text-xs font-semibold uppercase tracking-widest text-surface-600 mb-4">
+        Summary
+      </p>
+
+      <!-- 3-column responsive grid -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-5">
+
+        <!-- ── Card 1: Total Spent ──────────────────────── -->
+        <article class="card-1 bg-white rounded-2xl border border-surface-200 shadow-card p-6
+                        hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
+
+          <!-- Icon + label row -->
+          <div class="flex items-start justify-between mb-5">
+            <div class="w-11 h-11 rounded-xl bg-red-50 border border-red-100
+                        flex items-center justify-center text-red-500">
+              <!-- Arrow down = money going out -->
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24"
+                   fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <polyline points="19 12 12 19 5 12"/>
+              </svg>
+            </div>
+            <!-- Trend badge (placeholder — update colour/text with JS) -->
+            <span id="badge-spent" class="text-xs font-semibold text-surface-400 bg-surface-100
+                         border border-surface-200 px-2.5 py-1 rounded-full">
+              — %
+            </span>
+          </div>
+
+          <!-- Value (placeholder "—" — replace with JS) -->
+          <p id="total-spent" class="font-display font-800 text-3xl text-surface-900 mb-1">—</p>
+
+          <!-- Card label -->
+          <p class="text-sm font-medium text-surface-600">Total Spent</p>
+
+          <!-- Thin decorative bottom accent bar -->
+          <div class="mt-5 h-1 rounded-full bg-gradient-to-r from-red-400 to-red-200 opacity-60"></div>
+        </article>
+        <!-- END Card 1 ──────────────────────────────────── -->
+
+
+        <!-- ── Card 2: Total Income ─────────────────────── -->
+        <article class="card-2 bg-white rounded-2xl border border-surface-200 shadow-card p-6
+                        hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
+
+          <div class="flex items-start justify-between mb-5">
+            <div class="w-11 h-11 rounded-xl bg-brand-50 border border-brand-100
+                        flex items-center justify-center text-brand-600">
+              <!-- Arrow up = money coming in -->
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24"
+                   fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="19" x2="12" y2="5"/>
+                <polyline points="5 12 12 5 19 12"/>
+              </svg>
+            </div>
+            <span id="badge-income" class="text-xs font-semibold text-surface-400 bg-surface-100
+                         border border-surface-200 px-2.5 py-1 rounded-full">
+              — %
+            </span>
+          </div>
+
+          <p id="total-income" class="font-display font-800 text-3xl text-surface-900 mb-1">—</p>
+          <p class="text-sm font-medium text-surface-600">Total Income</p>
+          <div class="mt-5 h-1 rounded-full bg-gradient-to-r from-brand-500 to-brand-200 opacity-60"></div>
+        </article>
+        <!-- END Card 2 ──────────────────────────────────── -->
+
+
+        <!-- ── Card 3: Net Savings ──────────────────────── -->
+        <article id="savings-card" class="card-3 bg-white rounded-2xl border border-surface-200 shadow-card p-6
+                        hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
+
+          <div class="flex items-start justify-between mb-5">
+            <div class="w-11 h-11 rounded-xl bg-indigo-50 border border-indigo-100
+                        flex items-center justify-center text-indigo-500">
+              <!-- Piggy-bank style: wallet icon -->
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24"
+                   fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="7" width="20" height="14" rx="2"/>
+                <path d="M16 3H8a2 2 0 0 0-2 2v2h12V5a2 2 0 0 0-2-2z"/>
+                <line x1="12" y1="12" x2="12" y2="16"/>
+                <line x1="10" y1="14" x2="14" y2="14"/>
+              </svg>
+            </div>
+            <span id="badge-savings" class="text-xs font-semibold text-surface-400 bg-surface-100
+                         border border-surface-200 px-2.5 py-1 rounded-full">
+              — %
+            </span>
+          </div>
+
+          <p id="net-savings" class="font-display font-800 text-3xl text-surface-900 mb-1">—</p>
+          <p class="text-sm font-medium text-surface-600">Net Savings</p>
+          <div class="mt-5 h-1 rounded-full bg-gradient-to-r from-indigo-500 to-indigo-200 opacity-60"></div>
+        </article>
+        <!-- END Card 3 ──────────────────────────────────── -->
+
+      </div><!-- END cards grid -->
+    </section>
+    <!-- END SUMMARY CARDS ──────────────────────────────── -->
+
+
+    <!-- ═══════════════════════════════════════════════════
+         SECTION 4 — CHART PLACEHOLDER
+         This empty area is where you will mount your Chart.js
+         graphs later. Each dashed box is one chart slot.
+         Replace the <canvas> comments with real <canvas>
+         elements and initialise Chart.js on them.
+    ════════════════════════════════════════════════════════ -->
+    <section aria-label="Charts area">
+
+      <!-- Section label -->
+      <p class="text-xs font-semibold uppercase tracking-widest text-surface-600 mb-4">
+        Insights
+      </p>
+
+      <!-- 2-column chart grid (stacks to 1-col on mobile) -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+
+        <!-- ── Chart Slot A: Spending by Category (PIE CHART) ── -->
+        <div class="bg-white rounded-2xl border border-surface-200 shadow-card p-6">
+
+          <!-- Chart header -->
+          <div class="flex items-center justify-between mb-6">
+            <div>
+              <h3 class="font-display font-600 text-surface-900 text-base">Spending by Category</h3>
+              <p class="text-xs text-surface-500 mt-0.5">Where your money went</p>
+            </div>
+            <span id="pie-badge" class="text-xs bg-surface-100 border border-surface-200 text-surface-500
+                         px-2.5 py-1 rounded-full font-medium">Awaiting data</span>
+          </div>
+
+          <!--
+            EMPTY STATE — shown before any CSV is uploaded.
+            id="pie-empty" lets JS hide it once data arrives.
+            It's a "ghost" chart: concentric dashed rings with
+            a friendly message in the centre.
+          -->
+          <div id="pie-empty" class="flex flex-col items-center justify-center py-8 gap-4">
+            <!-- Ghost concentric rings (pure CSS, no images needed) -->
+            <div class="relative flex items-center justify-center w-40 h-40">
+              <div class="ghost-ring absolute w-40 h-40 rounded-full border-[20px] border-dashed border-surface-200"></div>
+              <div class="ghost-ring absolute w-28 h-28 rounded-full border-[16px] border-dashed border-surface-200"></div>
+              <div class="ghost-ring absolute w-16 h-16 rounded-full border-[12px] border-dashed border-surface-200"></div>
+              <!-- Centre label -->
+              <div class="absolute flex flex-col items-center gap-1 z-10">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-surface-400" fill="none"
+                     stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+                </svg>
+              </div>
+            </div>
+            <p class="text-sm font-medium text-surface-500 text-center leading-relaxed">
+              Upload data to see insights
+            </p>
+            <p class="text-xs text-surface-400 text-center max-w-[180px]">
+              Drop your bank statement CSV above and this chart will populate automatically.
+            </p>
+          </div>
+
+          <!--
+            LIVE CHART — hidden by default (display:none).
+            JS removes the hidden class once data is ready.
+          -->
+          <div id="pie-live" class="hidden">
+            <div class="relative" style="max-height:300px;">
+              <canvas id="pie-chart"></canvas>
+            </div>
+
+            <!--
+              EXPORT BUTTON — calls exportChartAsPNG() in JS.
+              Uses Chart.js's built-in .toBase64Image() method
+              which returns the canvas as a PNG data URL, then
+              we trigger a download by creating a temp <a> tag.
+            -->
+            <div class="flex justify-end mt-4">
+              <button
+                onclick="exportChartAsPNG()"
+                class="inline-flex items-center gap-2 text-xs font-semibold
+                       bg-surface-100 hover:bg-surface-200 border border-surface-200
+                       text-surface-700 px-3 py-1.5 rounded-lg transition-all duration-150
+                       active:scale-95"
+                title="Save chart as a PNG image file"
+              >
+                <!-- Download icon -->
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none"
+                     stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                     stroke-linejoin="round" viewBox="0 0 24 24">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="7 10 12 15 17 10"/>
+                  <line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+                Export Chart as PNG
+              </button>
+            </div>
+
+            <!-- Custom HTML colour legend — populated by JS -->
+            <div id="pie-legend" class="flex flex-wrap gap-x-4 gap-y-2 mt-4 px-1">
+              <span class="text-xs text-surface-400 italic">Upload a CSV to see categories</span>
+            </div>
+          </div>
+
+        </div>
+        <!-- END Chart Slot A ────────────────────────────── -->
+
+
+        <!-- ── Chart Slot B: Top Categories Ranked ─────────── -->
+        <div class="bg-white rounded-2xl border border-surface-200 shadow-card p-6">
+
+          <div class="flex items-center justify-between mb-6">
+            <div>
+              <h3 class="font-display font-600 text-surface-900 text-base">Top Categories</h3>
+              <p class="text-xs text-surface-500 mt-0.5">Ranked by total spending</p>
+            </div>
+            <span id="bar-badge" class="text-xs bg-surface-100 border border-surface-200 text-surface-500
+                         px-2.5 py-1 rounded-full font-medium">Awaiting data</span>
+          </div>
+
+          <!--
+            This panel shows a ranked list of categories with
+            a coloured progress bar showing each one's share
+            of total spending. Populated entirely by JS.
+          -->
+          <div id="category-bars" class="space-y-3">
+            <!-- Skeleton placeholder rows — replaced by JS -->
+            <div class="flex items-center gap-3">
+              <div class="w-24 h-3 rounded bg-surface-200 bar-pulse"></div>
+              <div class="flex-1 h-3 rounded-full bg-surface-100 bar-pulse"></div>
+              <div class="w-14 h-3 rounded bg-surface-200 bar-pulse"></div>
+            </div>
+            <div class="flex items-center gap-3">
+              <div class="w-20 h-3 rounded bg-surface-200 bar-pulse"></div>
+              <div class="flex-1 h-3 rounded-full bg-surface-100 bar-pulse" style="max-width:75%"></div>
+              <div class="w-14 h-3 rounded bg-surface-200 bar-pulse"></div>
+            </div>
+            <div class="flex items-center gap-3">
+              <div class="w-28 h-3 rounded bg-surface-200 bar-pulse"></div>
+              <div class="flex-1 h-3 rounded-full bg-surface-100 bar-pulse" style="max-width:55%"></div>
+              <div class="w-14 h-3 rounded bg-surface-200 bar-pulse"></div>
+            </div>
+            <div class="flex items-center gap-3">
+              <div class="w-16 h-3 rounded bg-surface-200 bar-pulse"></div>
+              <div class="flex-1 h-3 rounded-full bg-surface-100 bar-pulse" style="max-width:40%"></div>
+              <div class="w-14 h-3 rounded bg-surface-200 bar-pulse"></div>
+            </div>
+          </div>
+        </div>
+        <!-- END Chart Slot B ────────────────────────────── -->
+
+      </div><!-- END chart grid -->
+    </section>
+    <!-- END CHARTS SECTION ─────────────────────────────── -->
+
+
+    <!-- ═══════════════════════════════════════════════════
+         SECTION 5 — TRANSACTION TABLE
+         Hidden by default (id="tx-section" with hidden class).
+         JS removes the hidden class and fills the <tbody>
+         after CSV data is processed. Shows all raw rows so
+         the user can cross-check numbers against their chart.
+    ════════════════════════════════════════════════════════ -->
+    <section id="tx-section" class="hidden" aria-label="Transaction history">
+
+      <!-- Section label + row count badge -->
+      <div class="flex items-center justify-between mb-4">
+        <p class="text-xs font-semibold uppercase tracking-widest text-surface-600">
+          Transaction History
+        </p>
+        <span id="tx-count-badge"
+              class="text-xs bg-surface-100 border border-surface-200 text-surface-600
+                     px-2.5 py-1 rounded-full font-medium">
+          0 transactions
+        </span>
+      </div>
+
+      <!-- Scrollable table wrapper — max-height prevents it  -->
+      <!-- from pushing the footer too far down on big files. -->
+      <div class="bg-white rounded-2xl border border-surface-200 shadow-card overflow-hidden">
+        <div class="overflow-x-auto overflow-y-auto" style="max-height: 420px;">
+          <!--
+            id="tx-table" is used by JS to inject <tbody> rows.
+            thead columns are dynamic — JS rewrites them to match
+            whatever column names your CSV actually has.
+          -->
+          <table id="tx-table" class="w-full text-sm border-collapse">
+            <thead>
+              <!--
+                id="tx-head-row" — JS replaces the <th> cells here
+                with your CSV's real column names (Date, Description,
+                Amount, Category, etc.)
+              -->
+              <tr id="tx-head-row" class="text-left text-xs font-semibold text-surface-600 uppercase tracking-wide">
+                <!-- Populated by JS -->
+              </tr>
+            </thead>
+            <tbody id="tx-body">
+              <!-- Populated by JS — one <tr> per CSV row -->
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Table footer: shows total row count -->
+        <div class="border-t border-surface-200 px-5 py-3 flex items-center justify-between bg-surface-50">
+          <p class="text-xs text-surface-500">
+            Showing all transactions from your uploaded file.
+          </p>
+          <p id="tx-footer-count" class="text-xs font-semibold text-surface-700">—</p>
+        </div>
+      </div>
+
+    </section>
+    <!-- END TRANSACTION TABLE ──────────────────────────── -->
+
+
+  </main><!-- END MAIN ──────────────────────────────────── -->
+
+
+  <!-- ═══════════════════════════════════════════════════════
+       FOOTER
+  ════════════════════════════════════════════════════════════ -->
+  <footer class="mt-10 border-t border-surface-200 bg-white">
+    <div class="max-w-6xl mx-auto px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3">
+      <p class="text-xs text-surface-500">
+        © 2025 SpendWise Analytics — built with Tailwind CSS
+      </p>
+      <p class="text-xs text-surface-400">
+        Your data stays in your browser. No server uploads.
+      </p>
+    </div>
+  </footer>
+
+
+  <!-- ═══════════════════════════════════════════════════════
+       JAVASCRIPT — Drag & Drop + PapaParse + Chart.js Logic
+  ════════════════════════════════════════════════════════════ -->
+  <script>
+
+    // ═══════════════════════════════════════════════════════
+    // PART 1 — COLOUR PALETTE
+    // A hand-picked set of soft, professional fintech colours
+    // used for pie slices, legend dots, and progress bars.
+    // Add more colours if you have more than 10 categories.
+    // ═══════════════════════════════════════════════════════
+    const PALETTE = [
+      { bg: 'rgba( 99, 179, 237, 0.85)', border: 'rgba( 66, 153, 225, 1)' }, // soft blue
+      { bg: 'rgba( 72, 187, 120, 0.85)', border: 'rgba( 56, 161,  99, 1)' }, // emerald green
+      { bg: 'rgba(159, 122, 234, 0.85)', border: 'rgba(128,  90, 213, 1)' }, // soft purple
+      { bg: 'rgba(246, 173,  85, 0.85)', border: 'rgba(221, 142,  55, 1)' }, // warm amber
+      { bg: 'rgba(252, 129, 129, 0.85)', border: 'rgba(229,  62,  62, 1)' }, // soft red
+      { bg: 'rgba( 99, 210, 219, 0.85)', border: 'rgba( 56, 178, 172, 1)' }, // teal
+      { bg: 'rgba(246, 135, 179, 0.85)', border: 'rgba(213,  63, 140, 1)' }, // pink
+      { bg: 'rgba(113, 128, 150, 0.85)', border: 'rgba( 74,  85, 104, 1)' }, // slate
+      { bg: 'rgba(237, 137,  54, 0.85)', border: 'rgba(210,  99,  18, 1)' }, // orange
+      { bg: 'rgba(154, 230, 180, 0.85)', border: 'rgba(104, 211, 145, 1)' }, // mint
+    ];
+
+    // ── Reference to the active Chart.js instance ───────────
+    // We store it here so we can destroy it before re-drawing
+    // if the user uploads a second file.
+    let pieChartInstance = null;
+
+
+    // ═══════════════════════════════════════════════════════
+    // PART 2 — DRAG & DROP / FILE LISTENER SETUP
+    // ═══════════════════════════════════════════════════════
+    const dropZone   = document.getElementById('drop-zone');
+    const fileInput  = document.getElementById('file-input');
+    const statusPill = document.getElementById('status-pill');
+
+    // Click the zone → open the system file picker
+    dropZone.addEventListener('click', () => fileInput.click());
+    dropZone.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') fileInput.click();
+    });
+
+    // Highlight zone while a file is dragged over it
+    ['dragenter', 'dragover'].forEach(ev => {
+      dropZone.addEventListener(ev, e => {
+        e.preventDefault();
+        dropZone.classList.add('drag-over');
+      });
+    });
+
+    // Remove highlight when drag leaves or file drops
+    ['dragleave', 'drop'].forEach(ev => {
+      dropZone.addEventListener(ev, e => {
+        e.preventDefault();
+        dropZone.classList.remove('drag-over');
+      });
+    });
+
+    // Handle a DROPPED file
+    dropZone.addEventListener('drop', e => {
+      const file = e.dataTransfer.files[0];
+      if (file) handleFile(file);
+    });
+
+    // Handle a file chosen via the Browse dialog
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files[0]) handleFile(fileInput.files[0]);
+    });
+
+
+    // ═══════════════════════════════════════════════════════
+    // PART 3 — handleFile(file)
+    // Validates the file then kicks off PapaParse.
+    // ═══════════════════════════════════════════════════════
+    function handleFile(file) {
+      if (!file.name.toLowerCase().endsWith('.csv')) {
+        alert('⚠️ Please upload a .CSV file.');
+        return;
+      }
+      showParsingState(file.name);
+
+      /*
+        PapaParse converts the raw CSV text into a JavaScript
+        array of objects. With `header: true`, each row becomes
+        a plain object keyed by the column names in row 1.
+
+        Example row object your CSV might produce:
+          { Date: "2024-03-15", Description: "Uber Eats",
+            Amount: "-450", Category: "Food & Drink" }
+
+        The `complete` callback receives all parsed rows once
+        PapaParse has finished reading the whole file.
+      */
+      Papa.parse(file, {
+        header:         true,
+        skipEmptyLines: true,
+        complete: function(results) {
+          const allRows = results.data;
+
+          // Console log — open DevTools (F12 → Console) to inspect
+          console.log('─────────────────────────────────────');
+          console.log('✅ SpendWise: CSV parsed!');
+          console.log(`   ${allRows.length} rows · columns:`, results.meta.fields);
+          console.log('   First 5 rows:');
+          console.table(allRows.slice(0, 5));
+          console.log('─────────────────────────────────────');
+
+          // Hand the data off to our processing pipeline
+          processAndRender(file, allRows, results.meta.fields);
+        },
+        error: function(err) {
+          console.error('❌ PapaParse error:', err.message);
+          showErrorState(err.message);
+        }
+      });
+    }
+
+
+    // ═══════════════════════════════════════════════════════
+    // PART 4 — processAndRender(file, rows, columns)
+    //
+    // This is the data-processing brain of the dashboard.
+    // It figures out which CSV column holds the amount and
+    // which holds the category, then computes all the numbers.
+    // ═══════════════════════════════════════════════════════
+    function processAndRender(file, rows, columns) {
+
+      /* ── Step 4a: Auto-detect column names ────────────────
+         Real bank CSV exports use different column names
+         ("Amount", "Debit", "Credit", "Transaction Amount"…).
+         We look for common variations case-insensitively so
+         the dashboard works out-of-the-box with most banks.
+      ─────────────────────────────────────────────────────── */
+      const colNames = columns.map(c => c.toLowerCase());
+
+      // Find the Amount column
+      const amountCol = columns.find(c =>
+        ['amount','debit','credit','transaction amount','txn amount','value'].includes(c.toLowerCase())
+      ) || columns.find(c => colNames.some(n => n.includes('amount') || n.includes('debit')));
+
+      // Find the Category column
+      const categoryCol = columns.find(c =>
+        ['category','type','transaction type','merchant category'].includes(c.toLowerCase())
+      ) || columns.find(c => c.toLowerCase().includes('categ'));
+
+      // If we can't find an amount column, show a helpful error
+      if (!amountCol) {
+        showErrorState(
+          `Could not find an Amount column. ` +
+          `Your CSV has these columns: ${columns.join(', ')}. ` +
+          `Please rename your amount column to "Amount".`
+        );
+        return;
+      }
+
+      /* ── Step 4b: Parse each row's amount ─────────────────
+         Bank CSVs often store amounts as strings like
+         "-1,234.56" or "(500.00)". We strip non-numeric
+         chars and convert to a plain JS number.
+         Negative = spending (money out), Positive = income.
+      ─────────────────────────────────────────────────────── */
+      const parsed = rows.map(row => {
+        let raw = (row[amountCol] || '0').toString().trim();
+        // Handle parenthetical negatives like (500.00) → -500
+        if (raw.startsWith('(') && raw.endsWith(')')) raw = '-' + raw.slice(1, -1);
+        // Remove currency symbols, commas, spaces
+        raw = raw.replace(/[£$€,\s]/g, '');
+        return { ...row, _amount: parseFloat(raw) || 0 };
+      });
+
+      /* ── Step 4c: Separate income from spending ───────────
+         If the category column exists and a row is labelled
+         "Income", "Salary", "Credit" etc. we treat it as income.
+         Otherwise we use the sign of the amount:
+           negative amount → spending
+           positive amount → income
+      ─────────────────────────────────────────────────────── */
+      const INCOME_KEYWORDS = ['income','salary','credit','transfer in','refund','deposit'];
+
+      const incomeRows  = parsed.filter(r => {
+        if (categoryCol) {
+          const cat = (r[categoryCol] || '').toLowerCase();
+          if (INCOME_KEYWORDS.some(k => cat.includes(k))) return true;
+        }
+        return r._amount > 0;
+      });
+
+      const spendingRows = parsed.filter(r => {
+        if (categoryCol) {
+          const cat = (r[categoryCol] || '').toLowerCase();
+          if (INCOME_KEYWORDS.some(k => cat.includes(k))) return false;
+        }
+        return r._amount < 0;
+      });
+
+      /* ── Step 4d: Calculate summary totals ────────────────
+         Math.abs() turns negative spending amounts positive
+         so we can show "₹12,450" rather than "₹-12,450".
+      ─────────────────────────────────────────────────────── */
+      const totalIncome  = incomeRows.reduce((sum, r) => sum + Math.abs(r._amount), 0);
+      const totalSpent   = spendingRows.reduce((sum, r) => sum + Math.abs(r._amount), 0);
+      const netSavings   = totalIncome - totalSpent;
+
+      /* ── Step 4e: Group spending by Category ──────────────
+         We use a plain JS object as a "dictionary" where:
+           key   = category name (e.g. "Food & Drink")
+           value = running total spent in that category
+         reduce() walks through every spending row and adds
+         its amount to the matching category bucket.
+      ─────────────────────────────────────────────────────── */
+      const categoryTotals = spendingRows.reduce((acc, row) => {
+        // Use category column if it exists, else fall back to "Uncategorised"
+        const cat = (categoryCol && row[categoryCol])
+          ? row[categoryCol].trim()
+          : 'Uncategorised';
+        acc[cat] = (acc[cat] || 0) + Math.abs(row._amount);
+        return acc;
+      }, {});
+
+      // Sort categories largest → smallest
+      const sortedCategories = Object.entries(categoryTotals)
+        .sort((a, b) => b[1] - a[1]);
+
+      // ── Now update all the UI sections ───────────────────
+      // NOTE: We pass parsed.length here so updateSummaryCards
+      // can show the transaction count badge without needing
+      // access to `parsed` as a global variable.
+      updateSummaryCards(totalSpent, totalIncome, netSavings, parsed.length);
+      renderPieChart(sortedCategories);
+      renderCategoryBars(sortedCategories, totalSpent);
+      renderTransactionTable(parsed, columns);   // ← NEW: fills the data table
+      showSuccessState(file, parsed.length, columns);
+    }
+
+
+    // ═══════════════════════════════════════════════════════
+    // PART 5 — updateSummaryCards(spent, income, savings, rowCount)
+    //
+    // Writes real ₹ numbers into the three KPI cards and
+    // colours the trend badge green/red based on net savings.
+    //
+    // Parameters:
+    //   spent    — total spending (positive number, e.g. 45000)
+    //   income   — total income  (positive number, e.g. 85000)
+    //   savings  — net savings, can be negative (income - spent)
+    //   rowCount — total CSV rows parsed, shown in the badge
+    // ═══════════════════════════════════════════════════════
+    function updateSummaryCards(spent, income, savings, rowCount) {
+
+      // ── Currency formatter ───────────────────────────────
+      // toLocaleString('en-IN') gives Indian comma grouping:
+      //   150000  →  ₹1,50,000
+      //   45500   →  ₹45,500
+      // maximumFractionDigits: 0 drops paise (no decimals).
+      const fmt = n => n.toLocaleString('en-IN', {
+        style: 'currency', currency: 'INR', maximumFractionDigits: 0
+      });
+
+      // ── Update the big value text in each KPI card ───────
+      document.getElementById('total-spent').textContent  = fmt(spent);
+      document.getElementById('total-income').textContent = fmt(income);
+      document.getElementById('net-savings').textContent  = fmt(Math.abs(savings));
+
+      // Colour Net Savings green if positive, red if in deficit
+      const savingsEl   = document.getElementById('net-savings');
+      const savingsCard = document.getElementById('savings-card');
+      if (savings >= 0) {
+        // Positive savings → green text + light green card tint
+        savingsEl.style.color = '#059669';
+        if (savingsCard) {
+          savingsCard.style.backgroundColor = '#f0fdf4'; // very light green
+          savingsCard.style.borderColor      = '#bbf7d0'; // green-200
+        }
+      } else {
+        // Negative savings (overspent) → red text + light red card tint
+        savingsEl.style.color = '#dc2626';
+        if (savingsCard) {
+          savingsCard.style.backgroundColor = '#fef2f2'; // very light red
+          savingsCard.style.borderColor      = '#fecaca'; // red-200
+        }
+      }
+
+      // ── Calculate rate percentages for the trend badges ──
+      // savingsRate: what % of income was saved
+      // spendRate:   what % of income was spent
+      const savingsRate = income > 0 ? ((savings / income) * 100).toFixed(1) : 0;
+      const spendRate   = income > 0 ? ((spent   / income) * 100).toFixed(1) : 0;
+
+      // ── Update the three trend badges ────────────────────
+      const badgeSpent   = document.getElementById('badge-spent');
+      const badgeIncome  = document.getElementById('badge-income');
+      const badgeSavings = document.getElementById('badge-savings');
+
+      // Badge 1: shows spending as a % of income (red)
+      if (badgeSpent) {
+        badgeSpent.textContent = `${spendRate}% of income`;
+        badgeSpent.className = 'text-xs font-semibold px-2.5 py-1 rounded-full ' +
+          'bg-red-50 border border-red-100 text-red-600';
+      }
+
+      // Badge 2: shows total transaction count (green)
+      // rowCount is passed in directly — no global variable needed
+      if (badgeIncome) {
+        badgeIncome.textContent = `${rowCount} transactions`;
+        badgeIncome.className = 'text-xs font-semibold px-2.5 py-1 rounded-full ' +
+          'bg-brand-50 border border-brand-100 text-brand-700';
+      }
+
+      // Badge 3: shows savings rate — green if saved, red if overspent
+      if (badgeSavings) {
+        badgeSavings.textContent = `${savingsRate}% rate`;
+        badgeSavings.className = 'text-xs font-semibold px-2.5 py-1 rounded-full ' +
+          (savings >= 0
+            ? 'bg-brand-50 border border-brand-100 text-brand-700'
+            : 'bg-red-50 border border-red-100 text-red-600');
+      }
+    }
+
+
+    // ═══════════════════════════════════════════════════════
+    // PART 6 — renderPieChart(sortedCategories)
+    //
+    // Uses Chart.js to draw a Pie chart on the <canvas id="pie-chart">.
+    // sortedCategories is an array of [name, amount] pairs
+    // already sorted largest → smallest.
+    // ═══════════════════════════════════════════════════════
+    function renderPieChart(sortedCategories) {
+
+      const canvas = document.getElementById('pie-chart');
+      if (!canvas) return;
+
+      // If a chart already exists (user uploaded a second file),
+      // destroy it first so Chart.js starts fresh.
+      if (pieChartInstance) {
+        pieChartInstance.destroy();
+        pieChartInstance = null;
+      }
+
+      // Pull labels and values out of the sorted pairs
+      const labels = sortedCategories.map(([name])  => name);
+      const values = sortedCategories.map(([, amt]) => amt);
+
+      // Assign a colour from our palette to each category.
+      // % palette.length means we wrap around if there are
+      // more categories than colours.
+      const bgColors     = labels.map((_, i) => PALETTE[i % PALETTE.length].bg);
+      const borderColors = labels.map((_, i) => PALETTE[i % PALETTE.length].border);
+
+      /*
+        new Chart(canvasElement, config)
+        ─────────────────────────────────
+        type    : 'pie' draws a full pie (try 'doughnut' for a ring)
+        data    : the labels array and the datasets array
+        options : controls legends, tooltips, animations etc.
+
+        Chart.js docs: https://www.chartjs.org/docs/latest/
+      */
+      pieChartInstance = new Chart(canvas, {
+        type: 'pie',
+        data: {
+          labels: labels,
+          datasets: [{
+            data:            values,
+            backgroundColor: bgColors,
+            borderColor:     borderColors,
+            borderWidth:     2,
+            hoverOffset:     8,       // slice pops out slightly on hover
+          }]
+        },
+        options: {
+          responsive:          true,
+          maintainAspectRatio: true,
+          plugins: {
+            // Hide Chart.js built-in legend — we draw our own below
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                // Format tooltip value as currency
+                label: ctx => {
+                  const val = ctx.parsed;
+                  const total = ctx.dataset.data.reduce((a, b) => a + b, 0);
+                  const pct   = ((val / total) * 100).toFixed(1);
+                  const fmtd  = val.toLocaleString('en-IN', {
+                    style: 'currency', currency: 'INR', maximumFractionDigits: 0
+                  });
+                  return ` ${ctx.label}: ${fmtd} (${pct}%)`;
+                }
+              }
+            }
+          },
+          animation: { animateScale: true, animateRotate: true }
+        }
+      });
+
+      // ── Toggle empty state ↔ live chart ──────────────────
+      // Hide the ghost "upload data" placeholder and reveal
+      // the canvas + export button wrapper.
+      const emptyEl = document.getElementById('pie-empty');
+      const liveEl  = document.getElementById('pie-live');
+      if (emptyEl) emptyEl.classList.add('hidden');
+      if (liveEl)  liveEl.classList.remove('hidden');
+
+      // ── Build the custom HTML legend below the chart ─────
+      const legendEl = document.getElementById('pie-legend');
+      if (legendEl) {
+        legendEl.innerHTML = labels.map((label, i) => {
+          const color = PALETTE[i % PALETTE.length].border;
+          return `
+            <div class="flex items-center gap-1.5">
+              <span style="background:${color}" class="w-2.5 h-2.5 rounded-sm inline-block flex-shrink-0"></span>
+              <span class="text-xs text-surface-600 truncate max-w-[100px]" title="${label}">${label}</span>
+            </div>`;
+        }).join('');
+      }
+
+      // Update the "Awaiting data" badge to "Live"
+      const pieBadge = document.getElementById('pie-badge');
+      if (pieBadge) {
+        pieBadge.textContent = `${labels.length} categories`;
+        pieBadge.className = 'text-xs bg-brand-50 border border-brand-100 text-brand-700 px-2.5 py-1 rounded-full font-medium';
+      }
+    }
+
+
+    // ═══════════════════════════════════════════════════════
+    // PART 7 — renderCategoryBars(sortedCategories, totalSpent)
+    //
+    // Draws a ranked list of categories with a coloured
+    // progress bar showing each one's % of total spending.
+    // No Chart.js needed here — pure HTML/CSS.
+    // ═══════════════════════════════════════════════════════
+    function renderCategoryBars(sortedCategories, totalSpent) {
+      const container = document.getElementById('category-bars');
+      if (!container) return;
+
+      const fmt = n => n.toLocaleString('en-IN', {
+        style: 'currency', currency: 'INR', maximumFractionDigits: 0
+      });
+
+      // Show top 8 categories to keep the panel tidy
+      const top = sortedCategories.slice(0, 8);
+
+      container.innerHTML = top.map(([name, amount], i) => {
+        const pct   = totalSpent > 0 ? ((amount / totalSpent) * 100).toFixed(1) : 0;
+        const color = PALETTE[i % PALETTE.length].border;
+
+        return `
+          <div class="group">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-xs font-medium text-surface-700 truncate max-w-[140px]"
+                    title="${name}">${name}</span>
+              <div class="flex items-center gap-2">
+                <span class="text-[11px] text-surface-500">${pct}%</span>
+                <span class="text-xs font-semibold text-surface-800">${fmt(amount)}</span>
+              </div>
+            </div>
+            <!-- Progress bar background -->
+            <div class="h-2 w-full bg-surface-100 rounded-full overflow-hidden">
+              <!-- Coloured fill — width is the percentage of total spending -->
+              <div class="h-full rounded-full transition-all duration-700 ease-out"
+                   style="width:${pct}%; background:${color};">
+              </div>
+            </div>
+          </div>`;
+      }).join('');
+
+      // Update "Awaiting data" badge
+      const barBadge = document.getElementById('bar-badge');
+      if (barBadge) {
+        barBadge.textContent = `Top ${top.length}`;
+        barBadge.className = 'text-xs bg-brand-50 border border-brand-100 text-brand-700 px-2.5 py-1 rounded-full font-medium';
+      }
+    }
+
+
+    // ═══════════════════════════════════════════════════════
+    // PART 8 — exportChartAsPNG()
+    //
+    // Called when the user clicks "Export Chart as PNG".
+    // How it works:
+    //   1. Chart.js stores the rendered pie chart on a <canvas>
+    //   2. canvas.toDataURL('image/png') converts it to a
+    //      base64-encoded PNG string (a long data URL)
+    //   3. We create a temporary invisible <a> link, set its
+    //      href to that data URL, and programmatically click it
+    //      — the browser then downloads it as a file
+    //   4. We remove the temporary link immediately after
+    // ═══════════════════════════════════════════════════════
+    function exportChartAsPNG() {
+      if (!pieChartInstance) {
+        alert('No chart to export yet — please upload a CSV first.');
+        return;
+      }
+
+      // Get the PNG data URL from the Chart.js canvas
+      // quality: 1.0 = maximum PNG quality
+      const imageURL = pieChartInstance.toBase64Image('image/png', 1.0);
+
+      // Build a temporary invisible download link
+      const link    = document.createElement('a');
+      link.href     = imageURL;
+      link.download = 'spendwise-spending-chart.png'; // suggested filename
+
+      // Add to DOM (required in some browsers), click, then remove
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      console.log('📸 Chart exported as PNG successfully.');
+    }
+
+
+    // ═══════════════════════════════════════════════════════
+    // PART 9 — renderTransactionTable(rows, columns)
+    //
+    // Builds a clean HTML table from all parsed CSV rows.
+    // - Shows every column from the CSV as a table header
+    // - Colours Amount cells red (debit) or green (credit)
+    //   based on whether the internal _amount is negative/positive
+    // - Reveals the #tx-section wrapper (hidden by default)
+    //
+    // Parameters:
+    //   rows    — the full parsed array from processAndRender
+    //   columns — array of column name strings (CSV headers)
+    // ═══════════════════════════════════════════════════════
+    function renderTransactionTable(rows, columns) {
+      const section  = document.getElementById('tx-section');
+      const headRow  = document.getElementById('tx-head-row');
+      const tbody    = document.getElementById('tx-body');
+      const badge    = document.getElementById('tx-count-badge');
+      const footer   = document.getElementById('tx-footer-count');
+
+      if (!section || !headRow || !tbody) return;
+
+      // ── Build table header row ───────────────────────────
+      // One <th> cell per CSV column. We skip the internal
+      // _amount key we added during parsing (starts with "_").
+      const visibleCols = columns.filter(c => !c.startsWith('_'));
+
+      headRow.innerHTML = visibleCols.map(col => `
+        <th class="px-4 py-3 text-left whitespace-nowrap border-b border-surface-200
+                   font-semibold text-surface-600 text-xs uppercase tracking-wide">
+          ${col}
+        </th>`
+      ).join('');
+
+      // ── Build table body rows ────────────────────────────
+      // One <tr> per CSV data row.
+      tbody.innerHTML = rows.map((row, idx) => {
+
+        const cells = visibleCols.map(col => {
+          const raw   = row[col] ?? '';
+          const isAmt = col.toLowerCase().includes('amount') ||
+                        col.toLowerCase().includes('debit')  ||
+                        col.toLowerCase().includes('credit');
+
+          // Colour the amount cell based on sign of _amount
+          let cellClass = 'px-4 py-2.5 text-surface-700 text-xs border-b border-surface-100 whitespace-nowrap';
+          if (isAmt) {
+            cellClass += row._amount < 0 ? ' tx-debit' : ' tx-credit';
+          }
+
+          return `<td class="${cellClass}">${raw}</td>`;
+        }).join('');
+
+        return `<tr>${cells}</tr>`;
+      }).join('');
+
+      // ── Update badges & footer count ─────────────────────
+      const count = rows.length;
+      if (badge)  badge.textContent  = `${count} transactions`;
+      if (footer) footer.textContent = `${count} total rows`;
+
+      // ── Reveal the section ───────────────────────────────
+      // It starts hidden in the HTML; we remove the class here
+      // so it only appears once real data has been loaded.
+      section.classList.remove('hidden');
+    }
+
+
+    // ═══════════════════════════════════════════════════════
+    // PART 10 — UI STATE HELPERS
+    // showParsingState / showSuccessState / showErrorState
+    // ═══════════════════════════════════════════════════════
+
+    function showParsingState(filename) {
+      dropZone.innerHTML = `
+        <div class="flex flex-col items-center gap-4 py-10">
+          <div class="w-12 h-12 rounded-full border-4 border-surface-200 border-t-brand-500 animate-spin"></div>
+          <p class="font-display font-600 text-surface-800 text-base">Reading <em>${filename}</em>…</p>
+          <p class="text-xs text-surface-500">PapaParse + Chart.js are processing your data</p>
+        </div>`;
+    }
+
+    function showSuccessState(file, rowCount, columns) {
+      const colBadges = (columns || []).map(c =>
+        `<span class="text-[11px] font-medium bg-brand-50 border border-brand-100
+                      text-brand-700 px-2 py-0.5 rounded-full">${c}</span>`
+      ).join('');
+
+      dropZone.innerHTML = `
+        <div class="flex flex-col items-center gap-4 py-10 px-4">
+          <div class="w-14 h-14 rounded-2xl bg-brand-500 flex items-center justify-center shadow-md">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7 text-white" fill="none"
+                 stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
+                 stroke-linejoin="round" viewBox="0 0 24 24">
+              <polyline points="20 6 9 17 4 12"/>
+            </svg>
+          </div>
+          <div class="text-center">
+            <p class="font-display font-700 text-surface-900 text-xl mb-1">File Uploaded Successfully!</p>
+            <p class="text-sm text-surface-600">
+              <strong class="text-surface-800">${file.name}</strong>
+              &nbsp;·&nbsp; ${(file.size / 1024).toFixed(1)} KB
+              &nbsp;·&nbsp; <strong class="text-brand-600">${rowCount} rows</strong> parsed
+            </p>
+          </div>
+          <div class="text-center">
+            <p class="text-xs text-surface-500 mb-2 font-medium uppercase tracking-wide">Columns found:</p>
+            <div class="flex flex-wrap justify-center gap-1.5">${colBadges}</div>
+          </div>
+          <p class="text-xs text-surface-500">
+            📊 Scroll down to see your charts &amp; summary cards!
+          </p>
+          <button onclick="location.reload()"
+                  class="text-xs text-surface-500 underline underline-offset-2 hover:text-brand-600 transition-colors">
+            Upload a different file
+          </button>
+        </div>`;
+
+      // Update the header status pill
+      if (statusPill) {
+        statusPill.className = 'hidden sm:inline-flex items-center gap-1.5 text-xs font-medium ' +
+          'text-brand-700 bg-brand-50 border border-brand-100 px-3 py-1 rounded-full';
+        statusPill.innerHTML = `
+          <span class="w-1.5 h-1.5 rounded-full bg-brand-500 inline-block animate-pulse"></span>
+          ${rowCount} rows loaded`;
+      }
+    }
+
+    function showErrorState(message) {
+      dropZone.innerHTML = `
+        <div class="flex flex-col items-center gap-4 py-10">
+          <div class="w-12 h-12 rounded-2xl bg-red-50 border border-red-200
+                      flex items-center justify-center text-red-500 text-2xl">✕</div>
+          <p class="font-display font-700 text-surface-900 text-lg">Parse Error</p>
+          <p class="text-sm text-red-600 max-w-xs text-center">${message}</p>
+          <button onclick="location.reload()"
+                  class="text-sm text-brand-600 underline underline-offset-2 hover:text-brand-700">
+            Try again
+          </button>
+        </div>`;
+    }
+
+  </script>
+
+</body>
+</html>
